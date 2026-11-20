@@ -10,8 +10,8 @@ import {
 } from '@/src/data/mock/veilopsData';
 
 /**
- * Frontend service abstraction prepared for future integration with
- * the Python Local Collector and VEILOPS Cloud API.
+ * Demo-Mode-only frontend fixture service.
+ * Authenticated production views fetch strictly from `/api/v1/organizations/:organizationId/monitoring`.
  */
 export const veilopsService = {
   getOrganizations: () => ORGANIZATIONS,

@@ -89,7 +89,7 @@ export function RegisterOrganizationPage() {
       try {
         const parsed = new URL(candidate);
         if (!parsed.hostname.includes('.')) {
-          errors.website = 'Enter a valid website domain (e.g., https://acme.com).';
+          errors.website = 'Enter a valid website domain (e.g., https://company.com).';
         }
       } catch {
         errors.website = 'Enter a valid website URL.';
@@ -215,7 +215,7 @@ export function RegisterOrganizationPage() {
                   type="text"
                   value={companyLegalName}
                   onChange={(e) => setCompanyLegalName(e.target.value)}
-                  placeholder="Acme Cloud Systems Inc."
+                  placeholder="Your Company Legal Name Inc."
                   disabled={submitting}
                   className="w-full h-10 px-3 text-sm rounded-lg border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
                 />
@@ -235,7 +235,7 @@ export function RegisterOrganizationPage() {
                   type="email"
                   value={companyEmail}
                   onChange={(e) => setCompanyEmail(e.target.value)}
-                  placeholder="security@acme.com"
+                  placeholder="security@company.com"
                   disabled={submitting}
                   className="w-full h-10 px-3 text-sm rounded-lg border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
                 />
@@ -255,7 +255,7 @@ export function RegisterOrganizationPage() {
                   type="url"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://acme.com"
+                  placeholder="https://company.com"
                   disabled={submitting}
                   className="w-full h-10 px-3 text-sm rounded-lg border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
                 />
@@ -364,7 +364,7 @@ export function RegisterOrganizationPage() {
                   autoComplete="email"
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
-                  placeholder="jordan@acme.com"
+                  placeholder="admin@company.com"
                   disabled={submitting}
                   className="w-full h-10 px-3 text-sm rounded-lg border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
                 />

@@ -14,6 +14,8 @@ import { apiRateLimiter } from './middleware/rateLimit.ts';
 import { errorHandler, notFoundApiHandler } from './middleware/errorHandler.ts';
 import { createAuthRouter } from './modules/auth/auth.routes.ts';
 import { createAdminOrganizationsRouter } from './modules/admin/adminOrganizations.routes.ts';
+import { createOrganizationsRouter } from './modules/organizations/organizations.routes.ts';
+import { createMonitoringRouter } from './modules/monitoring/monitoring.routes.ts';
 
 export interface ApiAppDeps {
   getAuth?: () => Auth;
@@ -69,6 +71,15 @@ export function createApiApp(deps: ApiAppDeps = {}) {
 
   // Authentication and organization registration routes
   app.use('/api/v1/auth', createAuthRouter(resolvedDeps));
+
+  // Tenant monitoring telemetry routes (must be mounted before /api/v1/organizations/:organizationId catch-all)
+  app.use(
+    '/api/v1/organizations/:organizationId/monitoring',
+    createMonitoringRouter(resolvedDeps)
+  );
+
+  // Role-scoped organization visibility routes
+  app.use('/api/v1/organizations', createOrganizationsRouter(resolvedDeps));
 
   // Super Admin organization management routes (requires platformAdmin: true)
   app.use('/api/v1/admin/organizations', createAdminOrganizationsRouter(resolvedDeps));

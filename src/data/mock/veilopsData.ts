@@ -1,4 +1,4 @@
-import {
+import type {
   ActivityAuditRecord,
   AIInsightItem,
   CollectorItem,
@@ -8,7 +8,7 @@ import {
   NotificationItem,
   Organization,
   ServerItem,
-} from '@/src/types/veilops';
+} from '../../types/veilops.ts';
 
 export const ORGANIZATIONS: Organization[] = [
   {

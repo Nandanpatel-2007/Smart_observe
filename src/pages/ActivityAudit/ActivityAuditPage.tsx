@@ -1,24 +1,29 @@
 import { useMemo, useState } from 'react';
-import { ACTIVITY_AUDIT_RECORDS } from '@/src/data/mock/veilopsData';
+import { useAuth } from '@/src/context/AuthContext';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
-import { ActivityAuditRecord } from '@/src/types/veilops';
+import type { ActivityAuditRecord } from '@/src/types/veilops';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 import { ColumnDef, DataTable } from '@/src/components/shared/DataTable';
 import { StatusBadge } from '@/src/components/shared/StatusBadge';
 import { DetailDrawer } from '@/src/components/shared/DetailDrawer';
+import { MonitoringErrorBanner } from '@/src/components/shared/MonitoringErrorBanner';
 
 export function ActivityAuditPage() {
-  const { selectedOrgId } = useVeilOps();
+  const { demoMode } = useAuth();
+  const {
+    activityAudit,
+    monitoringLoading,
+    monitoringError,
+    refreshMonitoring,
+  } = useVeilOps();
   const [decisionFilter, setDecisionFilter] = useState<'All' | 'Approved' | 'Blocked'>('All');
   const [selectedRecord, setSelectedRecord] = useState<ActivityAuditRecord | null>(null);
 
   const records = useMemo(() => {
-    return ACTIVITY_AUDIT_RECORDS.filter((r) => {
-      const matchOrg = selectedOrgId === 'all' || r.orgId === selectedOrgId;
-      const matchDec = decisionFilter === 'All' || r.decision === decisionFilter;
-      return matchOrg && matchDec;
+    return activityAudit.filter((r) => {
+      return decisionFilter === 'All' || r.decision === decisionFilter;
     });
-  }, [selectedOrgId, decisionFilter]);
+  }, [activityAudit, decisionFilter]);
 
   const columns: ColumnDef<ActivityAuditRecord>[] = [
     {
@@ -58,9 +63,19 @@ export function ActivityAuditPage() {
     <div className="space-y-6">
       <PageHeader
         title="Activity Audit"
-        description="History of metadata transmission activity. Click any record to inspect what was sent or stopped locally."
-        meta="SIMULATED DEMO RECORDS"
+        description="History of verified metadata transmission approvals and local filtering blocks."
+        meta={
+          demoMode ? 'DEMO · SIMULATED DEMO RECORDS' : `${records.length} AUDIT RECORDS`
+        }
       />
+
+      {!demoMode && monitoringError && (
+        <MonitoringErrorBanner
+          message={monitoringError}
+          onRetry={refreshMonitoring}
+          loading={monitoringLoading}
+        />
+      )}
 
       <div className="flex items-center gap-1 p-1 w-fit rounded-md bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47]">
         {(['All', 'Approved', 'Blocked'] as const).map((tab) => (
@@ -79,18 +94,36 @@ export function ActivityAuditPage() {
         ))}
       </div>
 
-      <DataTable
-        data={records}
-        columns={columns}
-        rowKey={(r) => r.id}
-        pageSize={10}
-        onRowClick={(rec) => setSelectedRecord(rec)}
-      />
+      {!demoMode && monitoringLoading ? (
+        <div className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg px-6 py-12 text-center text-xs text-[#69758A] dark:text-[#A5B1C5]">
+          Loading audit activity records...
+        </div>
+      ) : (
+        <DataTable
+          data={records}
+          columns={columns}
+          rowKey={(r) => r.id}
+          pageSize={10}
+          onRowClick={(rec) => setSelectedRecord(rec)}
+          emptyTitle={
+            decisionFilter === 'All'
+              ? 'No audit activity recorded yet.'
+              : `No ${decisionFilter.toLowerCase()} audit records.`
+          }
+          emptyDescription="Real privacy filtering and approved transmission records will appear here once an authorized Local Collector sends activity."
+        />
+      )}
 
       <DetailDrawer
         open={Boolean(selectedRecord)}
         onClose={() => setSelectedRecord(null)}
-        title={selectedRecord ? `${selectedRecord.id} · Simulated Demo Record` : ''}
+        title={
+          selectedRecord
+            ? demoMode
+              ? `${selectedRecord.id} · Simulated Demo Record`
+              : `${selectedRecord.id} · Verified Audit Record`
+            : ''
+        }
         subtitle={
           selectedRecord
             ? `${selectedRecord.dateTime} · ${selectedRecord.collectorName}`
@@ -108,7 +141,7 @@ export function ActivityAuditPage() {
             </p>
             <div>
               <p className="font-semibold text-[#69758A] dark:text-[#A5B1C5] mb-2">
-                Simulated Record Summary (Demo)
+                {demoMode ? 'Simulated Record Summary (Demo)' : 'Verified Record Summary'}
               </p>
               <pre className="p-3.5 rounded-md bg-[#F6F8FC] dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] font-mono text-xs overflow-x-auto">
                 {JSON.stringify(selectedRecord.sampleFields, null, 2)}

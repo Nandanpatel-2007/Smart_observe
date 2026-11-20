@@ -125,6 +125,7 @@ class InMemoryFirestore {
     const sliced = limitCount !== null ? matched.slice(0, limitCount) : matched;
     return {
       empty: sliced.length === 0,
+      size: sliced.length,
       docs: sliced.map((item) => ({
         id: item.id,
         exists: true,
@@ -966,5 +967,237 @@ describe('VEILOPS Multi-Tenant Security & Authorization Integration Suite', () =
     const updatedOrgDoc = store.read(`organizations/${createdOrgId}`);
     assert.equal(updatedOrgDoc?.claimsSyncStatus, 'synced');
     assert.equal(updatedOrgDoc?.claimsSyncError, null);
+  });
+
+  it('10. Enforces role-aware /api/v1/organizations visibility and blocks query/route tampering', async () => {
+    // 1. Unauthenticated request is rejected with 401
+    const unauthRes = await api('/api/v1/organizations');
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Super Admin sees real registered organizations (and zero demo orgs)
+    const superRes = await api('/api/v1/organizations', { token: TOKEN_SUPER_ADMIN });
+    assert.equal(superRes.status, 200);
+    assert.equal(superRes.json?.scope, 'platform');
+    assert.equal(superRes.json?.viewerRole, 'platformAdmin');
+    const superOrgs = superRes.json?.organizations as Array<{ id: string; legalName: string }>;
+    assert.ok(superOrgs.length >= 3);
+    assert.ok(superOrgs.some((o) => o.id === ORG_A_ID && o.legalName === 'Alpha Cloud Corp'));
+    assert.ok(superOrgs.some((o) => o.id === ORG_B_ID && o.legalName === 'Beta Finance Ltd'));
+    assert.ok(!superOrgs.some((o) => o.legalName === 'Acme Financial Services'));
+
+    // 3. Organization Admin sees ONLY their own organization, ignoring query param spoofing
+    const orgAdminRes = await api(
+      `/api/v1/organizations?organizationId=${ORG_B_ID}&org=org-acme`,
+      { token: TOKEN_ORG_A_ADMIN }
+    );
+    assert.equal(orgAdminRes.status, 200);
+    assert.equal(orgAdminRes.json?.scope, 'organization');
+    assert.equal(orgAdminRes.json?.viewerRole, 'organizationAdmin');
+    assert.equal(orgAdminRes.json?.organizations?.length, 1);
+    assert.equal(orgAdminRes.json?.organizations?.[0]?.id, ORG_A_ID);
+    assert.equal(orgAdminRes.json?.organizations?.[0]?.legalName, 'Alpha Cloud Corp');
+    assert.equal(orgAdminRes.json?.organizations?.[0]?.ownerUid, undefined);
+    assert.equal(orgAdminRes.json?.organizations?.[0]?.registrationId, undefined);
+    assert.equal(typeof orgAdminRes.json?.organizations?.[0]?.memberCount, 'number');
+
+    // Cross-org direct lookup by Org A Admin on Org B is rejected with 403
+    const orgAdminCross = await api(`/api/v1/organizations/${ORG_B_ID}`, {
+      token: TOKEN_ORG_A_ADMIN,
+    });
+    assert.equal(orgAdminCross.status, 403);
+    assert.equal(orgAdminCross.json?.error?.code, 'FORBIDDEN_ORGANIZATION_MEMBERSHIP');
+
+    // 4. Organization Member sees ONLY their assigned organization, with admin/platform fields redacted
+    const orgMemberRes = await api(
+      `/api/v1/organizations?organizationId=${ORG_B_ID}`,
+      { token: TOKEN_ORG_A_MEMBER }
+    );
+    assert.equal(orgMemberRes.status, 200);
+    assert.equal(orgMemberRes.json?.scope, 'organization');
+    assert.equal(orgMemberRes.json?.viewerRole, 'organizationMember');
+    assert.equal(orgMemberRes.json?.organizations?.length, 1);
+    assert.equal(orgMemberRes.json?.organizations?.[0]?.id, ORG_A_ID);
+    assert.equal(orgMemberRes.json?.organizations?.[0]?.memberRole, 'organizationMember');
+    assert.equal(orgMemberRes.json?.organizations?.[0]?.ownerEmail, undefined);
+    assert.equal(orgMemberRes.json?.organizations?.[0]?.memberCount, undefined);
+    assert.equal(orgMemberRes.json?.organizations?.[0]?.ownerUid, undefined);
+    assert.equal(orgMemberRes.json?.organizations?.[0]?.registrationId, undefined);
+
+    const orgMemberCurrent = await api('/api/v1/organizations/current', {
+      token: TOKEN_ORG_A_MEMBER,
+    });
+    assert.equal(orgMemberCurrent.status, 200);
+    assert.equal(orgMemberCurrent.json?.organization?.id, ORG_A_ID);
+
+    // Cross-org lookup by Org A Member on Org B is rejected with 403
+    const orgMemberCross = await api(`/api/v1/organizations/${ORG_B_ID}`, {
+      token: TOKEN_ORG_A_MEMBER,
+    });
+    assert.equal(orgMemberCross.status, 403);
+
+    // 5. Removed, suspended, and pending users are denied /api/v1/organizations
+    const removedRes = await api('/api/v1/organizations', {
+      token: TOKEN_REMOVED_WITH_STALE_CLAIM,
+    });
+    assert.equal(removedRes.status, 403);
+
+    const suspendedRes = await api('/api/v1/organizations', {
+      token: TOKEN_SUSPENDED_MEMBER,
+    });
+    assert.equal(suspendedRes.status, 403);
+    assert.equal(suspendedRes.json?.error?.code, 'ORGANIZATION_SUSPENDED');
+
+    const pendingRes = await api('/api/v1/organizations', {
+      token: TOKEN_PENDING_APPLICANT,
+    });
+    assert.equal(pendingRes.status, 403);
+  });
+
+  it('11. Enforces tenant isolation on /monitoring and returns clean empty state without synthetic data', async () => {
+    // 1. Unauthenticated access rejected with 401
+    const unauthMon = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`);
+    assert.equal(unauthMon.status, 401);
+
+    // 2. Invalid organizationId rejected with 400
+    const badOrgMon = await api('/api/v1/organizations/bad!/monitoring', {
+      token: TOKEN_ORG_A_ADMIN,
+    });
+    assert.equal(badOrgMon.status, 400);
+    assert.equal(badOrgMon.json?.error?.code, 'VALIDATION_ERROR');
+
+    // 3. Cross-tenant Org B Admin blocked from Org A monitoring
+    const crossTenantMon = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`, {
+      token: TOKEN_ORG_B_ADMIN,
+    });
+    assert.equal(crossTenantMon.status, 403);
+    assert.equal(crossTenantMon.json?.error?.code, 'FORBIDDEN_ORGANIZATION_MEMBERSHIP');
+
+    // 4. Removed, suspended, pending, and non-member platformAdmin blocked from tenant telemetry
+    const removedMon = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`, {
+      token: TOKEN_REMOVED_WITH_STALE_CLAIM,
+    });
+    assert.equal(removedMon.status, 403);
+
+    const suspendedMon = await api(`/api/v1/organizations/${ORG_SUSPENDED_ID}/monitoring`, {
+      token: TOKEN_SUSPENDED_MEMBER,
+    });
+    assert.equal(suspendedMon.status, 403);
+    assert.equal(suspendedMon.json?.error?.code, 'ORGANIZATION_SUSPENDED');
+
+    const pendingMon = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`, {
+      token: TOKEN_PENDING_APPLICANT,
+    });
+    assert.equal(pendingMon.status, 403);
+
+    const superMon = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`, {
+      token: TOKEN_SUPER_ADMIN,
+    });
+    assert.equal(superMon.status, 403);
+
+    // 5. Verified Org A Member receives strictly empty telemetry (zero synthetic/sample data)
+    const emptyMon = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`, {
+      token: TOKEN_ORG_A_MEMBER,
+    });
+    assert.equal(emptyMon.status, 200);
+    assert.equal(emptyMon.json?.organizationId, ORG_A_ID);
+    assert.equal(emptyMon.json?.hasTelemetry, false);
+    assert.deepEqual(emptyMon.json?.servers, []);
+    assert.deepEqual(emptyMon.json?.collectors, []);
+    assert.deepEqual(emptyMon.json?.incidents, []);
+    assert.deepEqual(emptyMon.json?.aiInsights, []);
+    assert.deepEqual(emptyMon.json?.activityAudit, []);
+    assert.deepEqual(emptyMon.json?.dataProtectionRules, []);
+    assert.deepEqual(emptyMon.json?.healthTrend, []);
+    assert.deepEqual(emptyMon.json?.privacyMetrics, {
+      hasPrivacyActivity: false,
+      blocked24h: null,
+      protectedItemsFiltered: null,
+      approvedSummariesSent: null,
+    });
+
+    // 6. Real Firestore incident record for Org A updates securely & never leaks to Org B
+    const REAL_INCIDENT_ID = 'inc_real_0001';
+    store.seed(`organizations/${ORG_A_ID}/incidents/${REAL_INCIDENT_ID}`, {
+      orgId: ORG_A_ID,
+      orgName: 'Alpha Cloud Corp',
+      title: 'High memory utilization on node-01',
+      severity: 'High',
+      status: 'Open',
+      affectedTarget: 'node-01.alpha.internal',
+      detectedAt: '2026-11-20T12:00:00.000Z',
+      description: 'Memory remained above 90% for 10 minutes.',
+      relatedInsightTitle: 'Heap growth trend detected',
+      possibleCause: 'Worker cache growth.',
+      recommendedSolution: 'Restart worker pool and inspect cache limits.',
+      history: [{ time: '2026-11-20T12:00:00.000Z', message: 'Incident opened by collector.' }],
+    });
+
+    const orgAMonWithIncident = await api(`/api/v1/organizations/${ORG_A_ID}/monitoring`, {
+      token: TOKEN_ORG_A_ADMIN,
+    });
+    assert.equal(orgAMonWithIncident.status, 200);
+    assert.equal(orgAMonWithIncident.json?.hasTelemetry, true);
+    assert.equal(orgAMonWithIncident.json?.incidents?.length, 1);
+    assert.equal(orgAMonWithIncident.json?.incidents?.[0]?.id, REAL_INCIDENT_ID);
+
+    const orgBStillEmpty = await api(`/api/v1/organizations/${ORG_B_ID}/monitoring`, {
+      token: TOKEN_ORG_B_ADMIN,
+    });
+    assert.equal(orgBStillEmpty.status, 200);
+    assert.equal(orgBStillEmpty.json?.hasTelemetry, false);
+    assert.deepEqual(orgBStillEmpty.json?.incidents, []);
+
+    // Incident PATCH validation & tenant isolation checks
+    const badIncidentIdPatch = await api(
+      `/api/v1/organizations/${ORG_A_ID}/monitoring/incidents/bad!`,
+      {
+        method: 'PATCH',
+        token: TOKEN_ORG_A_ADMIN,
+        body: { status: 'Investigating' },
+      }
+    );
+    assert.equal(badIncidentIdPatch.status, 400);
+
+    const badStatusPatch = await api(
+      `/api/v1/organizations/${ORG_A_ID}/monitoring/incidents/${REAL_INCIDENT_ID}`,
+      {
+        method: 'PATCH',
+        token: TOKEN_ORG_A_ADMIN,
+        body: { status: 'FakeStatus' },
+      }
+    );
+    assert.equal(badStatusPatch.status, 400);
+
+    const missingIncidentPatch = await api(
+      `/api/v1/organizations/${ORG_A_ID}/monitoring/incidents/inc_missing_9999`,
+      {
+        method: 'PATCH',
+        token: TOKEN_ORG_A_ADMIN,
+        body: { status: 'Investigating' },
+      }
+    );
+    assert.equal(missingIncidentPatch.status, 404);
+
+    const crossTenantPatch = await api(
+      `/api/v1/organizations/${ORG_A_ID}/monitoring/incidents/${REAL_INCIDENT_ID}`,
+      {
+        method: 'PATCH',
+        token: TOKEN_ORG_B_ADMIN,
+        body: { status: 'Resolved' },
+      }
+    );
+    assert.equal(crossTenantPatch.status, 403);
+
+    const validPatch = await api(
+      `/api/v1/organizations/${ORG_A_ID}/monitoring/incidents/${REAL_INCIDENT_ID}`,
+      {
+        method: 'PATCH',
+        token: TOKEN_ORG_A_ADMIN,
+        body: { status: 'Investigating' },
+      }
+    );
+    assert.equal(validPatch.status, 200);
+    assert.equal(validPatch.json?.incident?.status, 'Investigating');
+    assert.equal(validPatch.json?.incident?.history?.length, 2);
   });
 });

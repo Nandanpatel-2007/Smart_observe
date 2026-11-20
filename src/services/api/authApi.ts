@@ -3,9 +3,12 @@ import type {
   AdminOrganizationItem,
   AdminRegistrationItem,
   AuthUserProfile,
+  OrganizationsVisibilityResponse,
   RegisterOrganizationApiPayload,
   RegistrationStatusResponse,
 } from '@/src/types/auth';
+import type { ProductionMonitoringPayload } from '@/src/context/monitoringDataSelector';
+import type { IncidentItem, IncidentStatus } from '@/src/types/veilops';
 
 export interface ApiErrorIssue {
   field: string;
@@ -69,6 +72,10 @@ export async function fetchAuthMe(
   explicitToken?: string
 ): Promise<{ authenticated: boolean; projectId: string; user: AuthUserProfile }> {
   return authorizedFetch('/api/v1/auth/me', { method: 'GET' }, explicitToken);
+}
+
+export async function fetchVisibleOrganizations(): Promise<OrganizationsVisibilityResponse> {
+  return authorizedFetch('/api/v1/organizations', { method: 'GET' });
 }
 
 export async function submitOrganizationRegistration(
@@ -161,5 +168,39 @@ export async function activateOrganization(organizationId: string): Promise<{
   return authorizedFetch(
     `/api/v1/admin/organizations/${encodeURIComponent(organizationId)}/activate`,
     { method: 'POST' }
+  );
+}
+
+export async function syncOrganizationClaims(organizationId: string): Promise<{
+  message: string;
+  claimsSynced: boolean;
+  syncedMemberCount: number;
+}> {
+  return authorizedFetch(
+    `/api/v1/admin/organizations/${encodeURIComponent(organizationId)}/sync-claims`,
+    { method: 'POST' }
+  );
+}
+
+export async function fetchOrganizationMonitoring(
+  organizationId: string
+): Promise<ProductionMonitoringPayload> {
+  return authorizedFetch(
+    `/api/v1/organizations/${encodeURIComponent(organizationId)}/monitoring`,
+    { method: 'GET' }
+  );
+}
+
+export async function updateOrganizationIncidentStatusApi(
+  organizationId: string,
+  incidentId: string,
+  status: IncidentStatus
+): Promise<{ incident: IncidentItem }> {
+  return authorizedFetch(
+    `/api/v1/organizations/${encodeURIComponent(organizationId)}/monitoring/incidents/${encodeURIComponent(incidentId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }
   );
 }

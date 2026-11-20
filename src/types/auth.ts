@@ -104,3 +104,33 @@ export interface AdminOrganizationItem {
   suspendedAt?: string;
   suspensionReason?: string | null;
 }
+
+export interface TenantOrganizationItem {
+  id: string;
+  legalName: string;
+  companyEmail: string;
+  website: string | null;
+  industry: string;
+  companySize: string;
+  country: string;
+  status: OrganizationStatus;
+  createdAt: string;
+  updatedAt: string;
+  approvedAt?: string;
+  memberRole?: 'organizationAdmin' | 'organizationMember';
+  ownerEmail?: string;
+  memberCount?: number;
+  ownerUid?: string;
+  registrationId?: string;
+  claimsSyncStatus?: 'pending' | 'synced' | 'failed';
+  claimsSyncError?: string | null;
+  suspendedAt?: string;
+  suspensionReason?: string | null;
+}
+
+export interface OrganizationsVisibilityResponse {
+  scope: 'platform' | 'organization';
+  viewerRole: VeilOpsRole;
+  organizations: TenantOrganizationItem[];
+}
+

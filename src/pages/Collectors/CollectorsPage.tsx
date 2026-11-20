@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,14 +9,15 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { COLLECTORS } from '@/src/data/mock/veilopsData';
+import { useAuth } from '@/src/context/AuthContext';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
-import { CollectorItem } from '@/src/types/veilops';
+import type { CollectorItem } from '@/src/types/veilops';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 import { KpiCard } from '@/src/components/shared/KpiCard';
 import { ColumnDef, DataTable } from '@/src/components/shared/DataTable';
 import { StatusBadge } from '@/src/components/shared/StatusBadge';
 import { DetailDrawer } from '@/src/components/shared/DetailDrawer';
+import { MonitoringErrorBanner } from '@/src/components/shared/MonitoringErrorBanner';
 
 const ARCHITECTURE_STEPS = [
   {
@@ -47,16 +48,9 @@ const ARCHITECTURE_STEPS = [
 ];
 
 export function CollectorsPage() {
-  const { selectedOrgId } = useVeilOps();
+  const { demoMode } = useAuth();
+  const { collectors, monitoringLoading, monitoringError, refreshMonitoring } = useVeilOps();
   const [selectedCollector, setSelectedCollector] = useState<CollectorItem | null>(null);
-
-  const collectors = useMemo(
-    () =>
-      selectedOrgId === 'all'
-        ? COLLECTORS
-        : COLLECTORS.filter((c) => c.orgId === selectedOrgId),
-    [selectedOrgId]
-  );
 
   const online = collectors.filter((c) => c.connectionStatus === 'Online').length;
   const offline = collectors.filter((c) => c.connectionStatus === 'Offline').length;
@@ -110,15 +104,42 @@ export function CollectorsPage() {
       <PageHeader
         title="Tier 1 Local Collectors"
         description="Local collectors run inside your company network, filter out sensitive information, and send only approved health summaries."
-        meta="DEMO MODE · SIMULATED COLLECTOR STATUS"
+        meta={demoMode ? 'DEMO MODE · SIMULATED COLLECTOR STATUS' : 'TIER 1 LOCAL COLLECTORS'}
       />
+
+      {!demoMode && monitoringError && (
+        <MonitoringErrorBanner
+          message={monitoringError}
+          onRetry={refreshMonitoring}
+          loading={monitoringLoading}
+        />
+      )}
 
       {/* 4 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard title="Total Collectors" value={collectors.length} icon={Radio} />
-        <KpiCard title="Online Collectors" value={online} deltaTone="positive" icon={CheckCircle2} />
-        <KpiCard title="Offline Collectors" value={offline} deltaTone={offline > 0 ? 'negative' : 'positive'} icon={XCircle} />
-        <KpiCard title="Needing Attention" value={attention} deltaTone={attention > 0 ? 'negative' : 'positive'} icon={AlertTriangle} />
+        <KpiCard
+          title="Online Collectors"
+          value={online}
+          deltaTone={collectors.length === 0 ? 'neutral' : 'positive'}
+          icon={CheckCircle2}
+        />
+        <KpiCard
+          title="Offline Collectors"
+          value={offline}
+          deltaTone={
+            collectors.length === 0 ? 'neutral' : offline > 0 ? 'negative' : 'positive'
+          }
+          icon={XCircle}
+        />
+        <KpiCard
+          title="Needing Attention"
+          value={attention}
+          deltaTone={
+            collectors.length === 0 ? 'neutral' : attention > 0 ? 'negative' : 'positive'
+          }
+          icon={AlertTriangle}
+        />
       </div>
 
       {/* Simple Visual Explanation Diagram */}
@@ -162,13 +183,21 @@ export function CollectorsPage() {
         </div>
       </section>
 
-      <DataTable
-        data={collectors}
-        columns={columns}
-        rowKey={(r) => r.id}
-        pageSize={8}
-        onRowClick={(col) => setSelectedCollector(col)}
-      />
+      {!demoMode && monitoringLoading ? (
+        <div className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg px-6 py-12 text-center text-xs text-[#69758A] dark:text-[#A5B1C5]">
+          Loading registered collectors...
+        </div>
+      ) : (
+        <DataTable
+          data={collectors}
+          columns={columns}
+          rowKey={(r) => r.id}
+          pageSize={8}
+          onRowClick={(col) => setSelectedCollector(col)}
+          emptyTitle="No collectors connected yet."
+          emptyDescription="Your company must install and register its VEILOPS Local Collector inside your environment before approved health summaries can appear here."
+        />
+      )}
 
       <DetailDrawer
         open={Boolean(selectedCollector)}

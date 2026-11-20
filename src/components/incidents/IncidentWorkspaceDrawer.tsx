@@ -67,7 +67,7 @@ export function IncidentWorkspaceDrawer() {
           <span>Related AI Insight</span>
         </div>
         <p className="text-sm font-medium text-[#172033] dark:text-[#F3F6FC]">
-          {incident.relatedInsightTitle}
+          {incident.relatedInsightTitle || 'No linked AI insight yet.'}
         </p>
       </div>
 
@@ -77,7 +77,7 @@ export function IncidentWorkspaceDrawer() {
           Possible Cause
         </h3>
         <p className="text-sm text-[#172033] dark:text-[#F3F6FC] leading-relaxed">
-          {incident.possibleCause}
+          {incident.possibleCause || 'Root cause analysis pending.'}
         </p>
       </div>
 
@@ -88,7 +88,7 @@ export function IncidentWorkspaceDrawer() {
           <span>Recommended Solution</span>
         </div>
         <p className="text-sm text-[#172033] dark:text-[#F3F6FC] leading-relaxed">
-          {incident.recommendedSolution}
+          {incident.recommendedSolution || 'No remediation steps recorded yet.'}
         </p>
       </div>
 
@@ -98,19 +98,25 @@ export function IncidentWorkspaceDrawer() {
           <Clock className="w-3.5 h-3.5" />
           <span>Incident History</span>
         </h3>
-        <div className="space-y-2.5">
-          {incident.history.map((entry, idx) => (
-            <div
-              key={idx}
-              className="flex items-start gap-3 text-xs pb-2.5 border-b last:border-b-0 border-[#E5EAF1] dark:border-[#1F2E47]"
-            >
-              <span className="font-mono text-[#69758A] dark:text-[#A5B1C5] shrink-0 tabular-nums">
-                {entry.time}
-              </span>
-              <span className="text-[#172033] dark:text-[#F3F6FC]">{entry.message}</span>
-            </div>
-          ))}
-        </div>
+        {Array.isArray(incident.history) && incident.history.length > 0 ? (
+          <div className="space-y-2.5">
+            {incident.history.map((entry, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-3 text-xs pb-2.5 border-b last:border-b-0 border-[#E5EAF1] dark:border-[#1F2E47]"
+              >
+                <span className="font-mono text-[#69758A] dark:text-[#A5B1C5] shrink-0 tabular-nums">
+                  {entry.time}
+                </span>
+                <span className="text-[#172033] dark:text-[#F3F6FC]">{entry.message}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-[#69758A] dark:text-[#A5B1C5]">
+            No incident history recorded yet.
+          </p>
+        )}
       </div>
     </DetailDrawer>
   );

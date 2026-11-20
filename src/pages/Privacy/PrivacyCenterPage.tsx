@@ -10,9 +10,11 @@ import {
   ShieldCheck,
   ShieldX,
 } from 'lucide-react';
-import { COLLECTORS, DATA_PROTECTION_RULES } from '@/src/data/mock/veilopsData';
+import { useAuth } from '@/src/context/AuthContext';
+import { useVeilOps } from '@/src/context/VeilOpsContext';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 import { KpiCard } from '@/src/components/shared/KpiCard';
+import { MonitoringErrorBanner } from '@/src/components/shared/MonitoringErrorBanner';
 
 const PRIVACY_STEPS = [
   {
@@ -50,7 +52,7 @@ const STAYS_INSIDE = [
 ];
 
 const SENT_TO_CLOUD = [
-  { name: 'CPU usage', detail: 'Processor load percentages (for example, 42% or 92%).' },
+  { name: 'CPU usage', detail: 'Processor load percentages.' },
   { name: 'Memory usage', detail: 'RAM usage percentages to spot memory growth early.' },
   { name: 'Disk usage', detail: 'Storage capacity percentages so servers do not run out of space.' },
   { name: 'System health', detail: 'Simple status indicators: Healthy, Needs Attention, or Critical.' },
@@ -58,20 +60,23 @@ const SENT_TO_CLOUD = [
 ];
 
 export function PrivacyCenterPage() {
+  const { demoMode } = useAuth();
+  const { privacyMetrics, monitoringLoading, monitoringError, refreshMonitoring } =
+    useVeilOps();
   const navigate = useNavigate();
-  const totalProtected = COLLECTORS.reduce((a, b) => a + b.protectedItemsCount, 0);
-  const totalSent = COLLECTORS.reduce((a, b) => a + b.approvedSummariesSent, 0);
-  const blocked24h = DATA_PROTECTION_RULES.filter((r) => r.categoryType === 'Blocked').reduce(
-    (a, b) => a + b.itemsHandled24h,
-    0
-  );
+
+  const hasActivity = privacyMetrics.hasPrivacyActivity;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Privacy Center"
         description="Monitor everything. Expose nothing sensitive. See exactly what stays inside your company and what goes to the cloud."
-        meta="DEMO MODE · PRIVACY PROTECTION OVERVIEW"
+        meta={
+          demoMode
+            ? 'DEMO MODE · PRIVACY PROTECTION OVERVIEW'
+            : 'PRIVACY ARCHITECTURE & VERIFIED STATS'
+        }
         actions={
           <button
             type="button"
@@ -83,26 +88,55 @@ export function PrivacyCenterPage() {
         }
       />
 
+      {!demoMode && monitoringError && (
+        <MonitoringErrorBanner
+          message={monitoringError}
+          onRetry={refreshMonitoring}
+          loading={monitoringLoading}
+        />
+      )}
+
+      {!demoMode && !monitoringLoading && !hasActivity && !monitoringError && (
+        <div className="p-4 rounded-lg bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] text-xs text-[#69758A] dark:text-[#A5B1C5]">
+          Privacy monitoring statistics will appear when real collection activity begins.
+        </div>
+      )}
+
       {/* Privacy Activity & Blocked Counts */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiCard
           title="Sensitive Items Blocked (24h)"
-          value={blocked24h.toLocaleString()}
-          delta="Stopped locally"
-          deltaTone="positive"
+          value={
+            hasActivity && privacyMetrics.blocked24h !== null
+              ? privacyMetrics.blocked24h.toLocaleString()
+              : '—'
+          }
+          delta={hasActivity ? 'Stopped locally' : 'Awaiting activity'}
+          deltaTone={hasActivity ? 'positive' : 'neutral'}
           detail="Passwords, keys, raw logs & personal data"
           icon={ShieldCheck}
         />
         <KpiCard
           title="Protected Items Filtered"
-          value={totalProtected.toLocaleString()}
-          deltaTone="positive"
-          detail="Across all Tier 1 local collectors"
+          value={
+            hasActivity && privacyMetrics.protectedItemsFiltered !== null
+              ? privacyMetrics.protectedItemsFiltered.toLocaleString()
+              : '—'
+          }
+          delta={hasActivity ? undefined : 'No collector metrics yet'}
+          deltaTone={hasActivity ? 'positive' : 'neutral'}
+          detail="Across registered Tier 1 local collectors"
           icon={Lock}
         />
         <KpiCard
           title="Approved Summaries Sent"
-          value={totalSent.toLocaleString()}
+          value={
+            hasActivity && privacyMetrics.approvedSummariesSent !== null
+              ? privacyMetrics.approvedSummariesSent.toLocaleString()
+              : '—'
+          }
+          delta={hasActivity ? undefined : 'No uploads yet'}
+          deltaTone="neutral"
           detail="Safe performance metrics only"
           icon={Cloud}
         />

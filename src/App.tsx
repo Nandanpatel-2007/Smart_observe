@@ -4,8 +4,8 @@
  */
 
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { VeilOpsProvider } from '@/src/context/VeilOpsContext';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { VeilOpsProvider, useVeilOps } from '@/src/context/VeilOpsContext';
 import { AuthProvider, useAuth } from '@/src/context/AuthContext';
 import { AppLayout } from '@/src/components/layout/AppLayout';
 import { IncidentWorkspaceDrawer } from '@/src/components/incidents/IncidentWorkspaceDrawer';
@@ -48,6 +48,16 @@ function DemoModeEntry() {
 }
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
+  const { demoMode } = useAuth();
+  const { selectedOrgId, setSelectedOrgId } = useVeilOps();
+
+  // Never preserve a Demo Mode organization filter into a real authenticated session
+  useEffect(() => {
+    if (!demoMode && selectedOrgId !== 'all') {
+      setSelectedOrgId('all');
+    }
+  }, [demoMode, selectedOrgId, setSelectedOrgId]);
+
   return (
     <>
       <AppLayout>{children}</AppLayout>
@@ -56,10 +66,30 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+function ScopedOrganizationParamRoute() {
+  const { organizationId } = useParams<{ organizationId: string }>();
+  const { demoMode, role, profile } = useAuth();
+
+  if (demoMode) {
+    return <Navigate to="/organizations" replace />;
+  }
+
+  // Non-platform-admin users can never inspect another organization via URL parameter
+  if (role !== 'platformAdmin' && organizationId !== profile?.organizationId) {
+    return <UnauthorizedPage />;
+  }
+
+  return (
+    <DashboardShell>
+      <OrganizationsPage />
+    </DashboardShell>
+  );
+}
+
 export default function App() {
   return (
-    <VeilOpsProvider>
-      <AuthProvider>
+    <AuthProvider>
+      <VeilOpsProvider>
         <BrowserRouter>
           <Routes>
             {/* Public Authentication Routes */}
@@ -194,10 +224,22 @@ export default function App() {
             <Route
               path="/organizations"
               element={
-                <ProtectedRoute allowedRoles={['platformAdmin', 'organizationAdmin']}>
+                <ProtectedRoute
+                  allowedRoles={['platformAdmin', 'organizationAdmin', 'organizationMember']}
+                >
                   <DashboardShell>
                     <OrganizationsPage />
                   </DashboardShell>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/organizations/:organizationId"
+              element={
+                <ProtectedRoute
+                  allowedRoles={['platformAdmin', 'organizationAdmin', 'organizationMember']}
+                >
+                  <ScopedOrganizationParamRoute />
                 </ProtectedRoute>
               }
             />
@@ -214,7 +256,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
-      </AuthProvider>
-    </VeilOpsProvider>
+      </VeilOpsProvider>
+    </AuthProvider>
   );
 }

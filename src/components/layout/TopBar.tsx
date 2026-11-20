@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Bell, Check, LogIn, LogOut, Menu, Moon, Search, Sun, User } from 'lucide-react';
-import { AI_INSIGHTS, ORGANIZATIONS, SERVERS } from '@/src/data/mock/veilopsData';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
 import { useAuth } from '@/src/context/AuthContext';
 import { ALL_NAV_ITEMS } from './navigationConfig';
@@ -19,6 +18,9 @@ export function TopBar() {
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
+    servers,
+    aiInsights,
+    demoOrganizations,
     incidents,
     preferences,
   } = useVeilOps();
@@ -76,9 +78,8 @@ export function TopBar() {
       route: p.path,
     }));
 
-    const serverMatches = SERVERS.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.role.toLowerCase().includes(q)
-    )
+    const serverMatches = servers
+      .filter((s) => s.name.toLowerCase().includes(q) || s.role.toLowerCase().includes(q))
       .slice(0, 3)
       .map((s) => ({
         id: s.id,
@@ -97,9 +98,8 @@ export function TopBar() {
         route: '/incidents',
       }));
 
-    const insightMatches = AI_INSIGHTS.filter((a) =>
-      a.title.toLowerCase().includes(q)
-    )
+    const insightMatches = aiInsights
+      .filter((a) => a.title.toLowerCase().includes(q))
       .slice(0, 2)
       .map((a) => ({
         id: a.id,
@@ -109,7 +109,7 @@ export function TopBar() {
       }));
 
     return [...pageMatches, ...serverMatches, ...incidentMatches, ...insightMatches].slice(0, 7);
-  }, [searchQuery, incidents, demoMode, role]);
+  }, [searchQuery, servers, incidents, aiInsights, demoMode, role]);
 
   return (
     <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#0E1628]/95 backdrop-blur border-b border-[#E5EAF1] dark:border-[#1F2E47] px-4 lg:px-6 flex items-center justify-between gap-3">
@@ -158,20 +158,29 @@ export function TopBar() {
           </button>
         )}
 
-        {/* Organization Selector */}
-        <select
-          aria-label="Select organization"
-          value={selectedOrgId}
-          onChange={(e) => setSelectedOrgId(e.target.value)}
-          className="hidden sm:block h-8 px-2.5 text-xs rounded-md bg-[#F6F8FC] dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] text-[#172033] dark:text-[#F3F6FC] focus:outline-none focus:border-[#0EA5C6] dark:focus:border-[#35C6D8]"
-        >
-          <option value="all">All Organizations</option>
-          {ORGANIZATIONS.map((org) => (
-            <option key={org.id} value={org.id}>
-              {org.name}
-            </option>
-          ))}
-        </select>
+        {/* Organization Selector (Demo Mode only; authenticated sessions are strictly single-tenant or platform-scoped) */}
+        {demoMode ? (
+          <select
+            aria-label="Select organization"
+            value={selectedOrgId}
+            onChange={(e) => setSelectedOrgId(e.target.value)}
+            className="hidden sm:block h-8 px-2.5 text-xs rounded-md bg-[#F6F8FC] dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] text-[#172033] dark:text-[#F3F6FC] focus:outline-none focus:border-[#0EA5C6] dark:focus:border-[#35C6D8]"
+          >
+            <option value="all">All Organizations</option>
+            {demoOrganizations.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.name}
+              </option>
+            ))}
+          </select>
+        ) : profile?.organizationName ? (
+          <span
+            data-testid="scoped-organization-label"
+            className="hidden sm:inline-flex items-center h-8 px-2.5 text-xs font-medium rounded-md bg-[#F6F8FC] dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] text-[#172033] dark:text-[#F3F6FC] whitespace-nowrap"
+          >
+            {profile.organizationName}
+          </span>
+        ) : null}
 
         {/* Search */}
         <div className="relative hidden md:block w-52 lg:w-64">
@@ -233,40 +242,48 @@ export function TopBar() {
             <div className="absolute right-0 top-10 w-80 bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg shadow-xl z-40 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-[#E5EAF1] dark:border-[#1F2E47] flex items-center justify-between">
                 <span className="text-xs font-semibold">Notifications</span>
-                <button
-                  type="button"
-                  onClick={markAllNotificationsRead}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0EA5C6] dark:text-[#35C6D8] hover:underline"
-                >
-                  <Check className="w-3 h-3" />
-                  Mark all read
-                </button>
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllNotificationsRead}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0EA5C6] dark:text-[#35C6D8] hover:underline"
+                  >
+                    <Check className="w-3 h-3" />
+                    Mark all read
+                  </button>
+                )}
               </div>
               <div className="max-h-72 overflow-y-auto divide-y divide-[#E5EAF1] dark:divide-[#1F2E47]">
-                {notifications.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => {
-                      markNotificationRead(n.id);
-                      setNotifOpen(false);
-                      navigate(n.route);
-                    }}
-                    className={`w-full text-left px-4 py-3 hover:bg-[#F6F8FC] dark:hover:bg-[#19263B] ${
-                      n.read ? 'opacity-65' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#172033] dark:text-[#F3F6FC] truncate">
-                        {n.title}
-                      </span>
-                      <span className="text-[11px] text-[#69758A] dark:text-[#A5B1C5] shrink-0">
-                        {n.time}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-[#69758A] dark:text-[#A5B1C5]">{n.message}</p>
-                  </button>
-                ))}
+                {notifications.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-[#69758A] dark:text-[#A5B1C5]">
+                    No notifications yet.
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        markNotificationRead(n.id);
+                        setNotifOpen(false);
+                        navigate(n.route);
+                      }}
+                      className={`w-full text-left px-4 py-3 hover:bg-[#F6F8FC] dark:hover:bg-[#19263B] ${
+                        n.read ? 'opacity-65' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#172033] dark:text-[#F3F6FC] truncate">
+                          {n.title}
+                        </span>
+                        <span className="text-[11px] text-[#69758A] dark:text-[#A5B1C5] shrink-0">
+                          {n.time}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#69758A] dark:text-[#A5B1C5]">{n.message}</p>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -321,7 +338,10 @@ export function TopBar() {
                   Platform Approvals
                 </button>
               )}
-              {(demoMode || role === 'platformAdmin' || role === 'organizationAdmin') && (
+              {(demoMode ||
+                role === 'platformAdmin' ||
+                role === 'organizationAdmin' ||
+                role === 'organizationMember') && (
                 <button
                   type="button"
                   onClick={() => {

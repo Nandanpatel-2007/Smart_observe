@@ -1,29 +1,37 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
+import { useAuth } from '@/src/context/AuthContext';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
-import { IncidentItem } from '@/src/types/veilops';
+import type { IncidentItem } from '@/src/types/veilops';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 import { ColumnDef, DataTable } from '@/src/components/shared/DataTable';
 import { StatusBadge } from '@/src/components/shared/StatusBadge';
+import { MonitoringErrorBanner } from '@/src/components/shared/MonitoringErrorBanner';
 
 export function IncidentsPage() {
-  const { incidents, selectedOrgId, setSelectedIncidentId } = useVeilOps();
+  const { demoMode } = useAuth();
+  const {
+    incidents,
+    monitoringLoading,
+    monitoringError,
+    refreshMonitoring,
+    setSelectedIncidentId,
+  } = useVeilOps();
   const [statusFilter, setStatusFilter] = useState('All');
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return incidents.filter((inc) => {
-      const matchOrg = selectedOrgId === 'all' || inc.orgId === selectedOrgId;
       const matchStatus = statusFilter === 'All' || inc.status === statusFilter;
       const matchQ =
         !q ||
         inc.title.toLowerCase().includes(q) ||
         inc.affectedTarget.toLowerCase().includes(q) ||
         inc.id.toLowerCase().includes(q);
-      return matchOrg && matchStatus && matchQ;
+      return matchStatus && matchQ;
     });
-  }, [incidents, selectedOrgId, statusFilter, search]);
+  }, [incidents, statusFilter, search]);
 
   const columns: ColumnDef<IncidentItem>[] = [
     {
@@ -64,13 +72,23 @@ export function IncidentsPage() {
     },
   ];
 
+  const hasFilters = Boolean(search.trim()) || statusFilter !== 'All';
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Incidents"
-        description="All detected system problems. Click any incident to see its cause, recommended solution, and update its status."
-        meta={`${filtered.length} INCIDENTS`}
+        description="System problems detected from verified telemetry. Click any incident to see its cause, recommended solution, and status."
+        meta={demoMode ? `DEMO · ${filtered.length} INCIDENTS` : `${filtered.length} INCIDENTS`}
       />
+
+      {!demoMode && monitoringError && (
+        <MonitoringErrorBanner
+          message={monitoringError}
+          onRetry={refreshMonitoring}
+          loading={monitoringLoading}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
@@ -102,13 +120,25 @@ export function IncidentsPage() {
         </div>
       </div>
 
-      <DataTable
-        data={filtered}
-        columns={columns}
-        rowKey={(r) => r.id}
-        pageSize={10}
-        onRowClick={(inc) => setSelectedIncidentId(inc.id)}
-      />
+      {!demoMode && monitoringLoading ? (
+        <div className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg px-6 py-12 text-center text-xs text-[#69758A] dark:text-[#A5B1C5]">
+          Loading verified incidents...
+        </div>
+      ) : (
+        <DataTable
+          data={filtered}
+          columns={columns}
+          rowKey={(r) => r.id}
+          pageSize={10}
+          onRowClick={(inc) => setSelectedIncidentId(inc.id)}
+          emptyTitle={hasFilters ? 'No matching incidents' : 'No incidents detected.'}
+          emptyDescription={
+            hasFilters
+              ? 'Try clearing your search or selecting a different status.'
+              : 'Incidents will appear here when real anomaly or threshold detection triggers on connected collector telemetry.'
+          }
+        />
+      )}
     </div>
   );
 }

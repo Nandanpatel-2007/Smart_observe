@@ -1,34 +1,55 @@
-import { useMemo } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
-import { AI_INSIGHTS } from '@/src/data/mock/veilopsData';
+import { useAuth } from '@/src/context/AuthContext';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 import { StatusBadge } from '@/src/components/shared/StatusBadge';
+import { MonitoringErrorBanner } from '@/src/components/shared/MonitoringErrorBanner';
 
 export function AIInsightsPage() {
-  const { selectedOrgId, setSelectedIncidentId } = useVeilOps();
-
-  const insights = useMemo(
-    () =>
-      selectedOrgId === 'all'
-        ? AI_INSIGHTS
-        : AI_INSIGHTS.filter((i) => i.orgId === selectedOrgId),
-    [selectedOrgId]
-  );
+  const { demoMode } = useAuth();
+  const {
+    aiInsights: insights,
+    monitoringLoading,
+    monitoringError,
+    refreshMonitoring,
+    setSelectedIncidentId,
+  } = useVeilOps();
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="AI Insights"
         description="Unusual activities detected across your systems, explained in plain language with clear next steps."
-        meta={`${insights.length} SIMULATED AI INSIGHTS`}
+        meta={
+          demoMode
+            ? `DEMO · ${insights.length} SIMULATED AI INSIGHTS`
+            : `${insights.length} VERIFIED AI INSIGHTS`
+        }
       />
 
-      {insights.length === 0 ? (
+      {!demoMode && monitoringError && (
+        <MonitoringErrorBanner
+          message={monitoringError}
+          onRetry={refreshMonitoring}
+          loading={monitoringLoading}
+        />
+      )}
+
+      {!demoMode && monitoringLoading ? (
+        <div className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg p-10 text-center text-xs text-[#69758A] dark:text-[#A5B1C5]">
+          Checking for verified AI insights...
+        </div>
+      ) : insights.length === 0 ? (
         <div className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg p-10 text-center">
-          <p className="text-sm font-semibold">No unusual activity detected</p>
-          <p className="text-xs text-[#69758A] dark:text-[#A5B1C5] mt-1">
-            All monitored systems for this organization are behaving normally.
+          <p className="text-sm font-semibold text-[#172033] dark:text-[#F3F6FC]">
+            {demoMode
+              ? 'No unusual activity detected'
+              : 'AI insights will appear when verified telemetry becomes available.'}
+          </p>
+          <p className="text-xs text-[#69758A] dark:text-[#A5B1C5] mt-1 max-w-md mx-auto">
+            {demoMode
+              ? 'All monitored systems for this organization are behaving normally.'
+              : 'AI insights will appear after your infrastructure starts sending monitoring data.'}
           </p>
         </div>
       ) : (
@@ -92,7 +113,7 @@ export function AIInsightsPage() {
 
               <div className="pt-3 border-t border-[#E5EAF1] dark:border-[#1F2E47] flex items-center justify-between text-xs">
                 <span className="text-[#69758A] dark:text-[#A5B1C5]">
-                  Simulated AI explanation (Demo)
+                  {demoMode ? 'Simulated AI explanation (Demo)' : 'Verified telemetry insight'}
                 </span>
                 <button
                   type="button"

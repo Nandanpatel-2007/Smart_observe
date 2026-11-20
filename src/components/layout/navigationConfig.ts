@@ -63,7 +63,7 @@ export const NAV_SECTIONS: NavSection[] = [
         path: '/organizations',
         icon: Building2,
         section: 'Management',
-        allowedRoles: ['platformAdmin', 'organizationAdmin'],
+        allowedRoles: ['platformAdmin', 'organizationAdmin', 'organizationMember'],
       },
       { label: 'Settings', path: '/settings', icon: Settings, section: 'Management' },
     ],

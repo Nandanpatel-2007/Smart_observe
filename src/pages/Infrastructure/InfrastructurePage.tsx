@@ -1,32 +1,34 @@
 import { useMemo, useState } from 'react';
 import { Search, Server } from 'lucide-react';
-import { SERVERS } from '@/src/data/mock/veilopsData';
+import { useAuth } from '@/src/context/AuthContext';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
-import { ServerItem } from '@/src/types/veilops';
+import type { ServerItem } from '@/src/types/veilops';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 import { ColumnDef, DataTable } from '@/src/components/shared/DataTable';
 import { StatusBadge } from '@/src/components/shared/StatusBadge';
 import { DetailDrawer } from '@/src/components/shared/DetailDrawer';
+import { MonitoringErrorBanner } from '@/src/components/shared/MonitoringErrorBanner';
 
 export function InfrastructurePage() {
-  const { selectedOrgId } = useVeilOps();
+  const { demoMode } = useAuth();
+  const { servers: sourceServers, monitoringLoading, monitoringError, refreshMonitoring } =
+    useVeilOps();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedServer, setSelectedServer] = useState<ServerItem | null>(null);
 
   const servers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return SERVERS.filter((s) => {
-      const matchOrg = selectedOrgId === 'all' || s.orgId === selectedOrgId;
+    return sourceServers.filter((s) => {
       const matchStatus = statusFilter === 'All' || s.status === statusFilter;
       const matchQ =
         !q ||
         s.name.toLowerCase().includes(q) ||
         s.role.toLowerCase().includes(q) ||
         s.location.toLowerCase().includes(q);
-      return matchOrg && matchStatus && matchQ;
+      return matchStatus && matchQ;
     });
-  }, [selectedOrgId, search, statusFilter]);
+  }, [sourceServers, search, statusFilter]);
 
   const columns: ColumnDef<ServerItem>[] = [
     {
@@ -91,15 +93,29 @@ export function InfrastructurePage() {
     },
   ];
 
+  const hasFilters = Boolean(search.trim()) || statusFilter !== 'All';
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Infrastructure"
-        description="All monitored company servers and computers. Click any server to view full details."
-        meta={`${servers.length} SERVERS SHOWN`}
+        description="Monitored company servers and computers reporting approved summaries through Local Collectors."
+        meta={
+          demoMode
+            ? `DEMO · ${servers.length} SERVERS SHOWN`
+            : `${servers.length} MONITORED SERVERS`
+        }
       />
 
-      {/* Simple Search & Status Filter */}
+      {!demoMode && monitoringError && (
+        <MonitoringErrorBanner
+          message={monitoringError}
+          onRetry={refreshMonitoring}
+          loading={monitoringLoading}
+        />
+      )}
+
+      {/* Search & Status Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="w-3.5 h-3.5 text-[#69758A] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -130,15 +146,25 @@ export function InfrastructurePage() {
         </div>
       </div>
 
-      <DataTable
-        data={servers}
-        columns={columns}
-        rowKey={(r) => r.id}
-        pageSize={10}
-        onRowClick={(srv) => setSelectedServer(srv)}
-        emptyTitle="No matching servers"
-        emptyDescription="Try clearing your search or selecting 'All' statuses."
-      />
+      {!demoMode && monitoringLoading ? (
+        <div className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg px-6 py-12 text-center text-xs text-[#69758A] dark:text-[#A5B1C5]">
+          Loading verified infrastructure telemetry...
+        </div>
+      ) : (
+        <DataTable
+          data={servers}
+          columns={columns}
+          rowKey={(r) => r.id}
+          pageSize={10}
+          onRowClick={(srv) => setSelectedServer(srv)}
+          emptyTitle={hasFilters ? 'No matching servers' : 'No monitored infrastructure connected.'}
+          emptyDescription={
+            hasFilters
+              ? "Try clearing your search or selecting 'All' statuses."
+              : 'Install and register an authorized VEILOPS Tier 1 Local Collector to begin reporting approved server metrics.'
+          }
+        />
+      )}
 
       {/* Server Detail Panel */}
       <DetailDrawer

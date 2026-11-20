@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import { useAuth } from '@/src/context/AuthContext';
 import { useVeilOps } from '@/src/context/VeilOpsContext';
 import { PageHeader } from '@/src/components/shared/PageHeader';
 
 export function SettingsPage() {
+  const { demoMode } = useAuth();
   const { theme, setTheme, preferences, updatePreferences } = useVeilOps();
   const [displayName, setDisplayName] = useState(preferences.displayName);
   const [email, setEmail] = useState(preferences.email);
@@ -12,43 +14,66 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Manage your profile, light or dark theme, notification preferences, and application settings."
-        meta="DEMO MODE · SAVED LOCALLY"
+        description="Manage your account details, light or dark theme, and display preferences."
+        meta={demoMode ? 'DEMO MODE · SAVED LOCALLY' : 'ACCOUNT & DISPLAY SETTINGS'}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Profile Settings */}
         <section className="bg-white dark:bg-[#121D30] border border-[#E5EAF1] dark:border-[#1F2E47] rounded-lg p-6 space-y-4">
           <h2 className="text-sm font-semibold text-[#172033] dark:text-[#F3F6FC]">
-            Profile Settings
+            {demoMode ? 'Profile Settings (Demo)' : 'Verified Account Profile'}
           </h2>
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block font-medium mb-1">Full Name</label>
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full h-9 px-3 rounded border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
-              />
+          {demoMode ? (
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium mb-1">Full Name</label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full h-9 px-3 rounded border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Work Email</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full h-9 px-3 rounded border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => updatePreferences({ displayName, email })}
+                className="px-4 py-2 rounded-md bg-[#0EA5C6] dark:bg-[#35C6D8] text-white dark:text-[#0B1020] font-semibold"
+              >
+                Save Profile
+              </button>
             </div>
-            <div>
-              <label className="block font-medium mb-1">Work Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full h-9 px-3 rounded border border-[#E5EAF1] dark:border-[#1F2E47] bg-[#F6F8FC] dark:bg-[#0E1628]"
-              />
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded bg-[#F6F8FC] dark:bg-[#0E1628] border border-[#E5EAF1] dark:border-[#1F2E47]">
+                <span className="text-[#69758A] dark:text-[#A5B1C5]">Full Name</span>
+                <p className="text-sm font-medium mt-0.5 text-[#172033] dark:text-[#F3F6FC]">
+                  {preferences.displayName || '—'}
+                </p>
+              </div>
+              <div className="p-3 rounded bg-[#F6F8FC] dark:bg-[#0E1628] border border-[#E5EAF1] dark:border-[#1F2E47]">
+                <span className="text-[#69758A] dark:text-[#A5B1C5]">Work Email</span>
+                <p className="text-sm font-medium mt-0.5 text-[#172033] dark:text-[#F3F6FC]">
+                  {preferences.email || '—'}
+                </p>
+              </div>
+              <div className="p-3 rounded bg-[#F6F8FC] dark:bg-[#0E1628] border border-[#E5EAF1] dark:border-[#1F2E47]">
+                <span className="text-[#69758A] dark:text-[#A5B1C5]">Verified Role</span>
+                <p className="text-sm font-medium mt-0.5 text-[#172033] dark:text-[#F3F6FC]">
+                  {preferences.roleLabel}
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => updatePreferences({ displayName, email })}
-              className="px-4 py-2 rounded-md bg-[#0EA5C6] dark:bg-[#35C6D8] text-white dark:text-[#0B1020] font-semibold"
-            >
-              Save Profile
-            </button>
-          </div>
+          )}
         </section>
 
         {/* Theme Selection */}

@@ -6,375 +6,445 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { useAuth } from '@/src/context/AuthContext';
 import {
-  ApiClientError,
-  fetchOrganizationMonitoring,
-  updateOrganizationIncidentStatusApi,
-} from '@/src/services/api/authApi';
-import {
-  createDemoInitialIncidents,
-  createDemoInitialNotifications,
-  selectMonitoringDataset,
-  type PrivacyMetricsView,
-  type ProductionMonitoringPayload,
-} from '@/src/context/monitoringDataSelector';
+  isFirebaseConfigured,
+  refreshFirebaseToken,
+  signInWithFirebaseEmail,
+  signInWithFirebaseGoogle,
+  signOutFirebase,
+  signUpWithFirebaseEmail,
+  subscribeFirebaseAuth,
+} from '../services/firebaseAuth';
+import { veilopsApi } from '../services/veilopsApi';
+import { DEMO_INCIDENTS, DEMO_ORGANIZATIONS } from '../data/demoData';
 import type {
-  AIInsightItem,
-  ActivityAuditRecord,
-  CollectorItem,
-  DataProtectionRule,
-  HealthTrendPoint,
-  IncidentItem,
-  IncidentStatus,
-  NotificationItem,
+  ApiState,
+  DataMode,
+  Incident,
   Organization,
-  ServerItem,
-} from '@/src/types/veilops';
+  PageId,
+  TimeRange,
+  UserProfile,
+} from '../types/veilops';
 
-export interface ToastMessage {
-  id: string;
-  title: string;
-  description?: string;
-  type: 'info' | 'success' | 'warning';
+const VALID_PAGES: PageId[] = [
+  'overview',
+  'infrastructure',
+  'collectors',
+  'ai-insights',
+  'incidents',
+  'privacy',
+  'data-protection',
+  'activity-audit',
+  'organizations',
+  'settings',
+  'admin',
+];
+
+function parsePageFromHash(): PageId {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim() as PageId;
+  return VALID_PAGES.includes(raw) ? raw : 'overview';
 }
 
-export interface SimplePreferences {
-  displayName: string;
-  email: string;
-  roleLabel: string;
-  emailAlerts: boolean;
-  privacyAlerts: boolean;
-  dailySummary: boolean;
-  compactView: boolean;
-  startPage: string;
+interface VeilopsContextValue {
+  mode: DataMode;
+  setMode: (nextMode: DataMode) => void;
+  currentPage: PageId;
+  navigate: (page: PageId) => void;
+  timeRange: TimeRange;
+  setTimeRange: (range: TimeRange) => void;
+  user: UserProfile | null;
+  token: string | null;
+  isAuthenticated: boolean;
+  organizationsState: ApiState<Organization[]>;
+  activeOrgId: string | null;
+  setActiveOrgId: (orgId: string | null) => void;
+  refreshOrganizations: () => Promise<void>;
+  notificationsState: ApiState<Incident[]>;
+  refreshNotifications: () => Promise<void>;
+  authModalOpen: boolean;
+  setAuthModalOpen: (open: boolean) => void;
+  signInWithCredentials: (email: string, password: string) => Promise<void>;
+  signInWithFirebase: (email: string, password: string, register?: boolean) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  signInWithBearerToken: (token: string, emailHint?: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  firebaseAvailable: boolean;
 }
 
-interface VeilOpsContextValue {
-  theme: 'dark' | 'light';
-  toggleTheme: () => void;
-  setTheme: (theme: 'dark' | 'light') => void;
-  sidebarCollapsed: boolean;
-  setSidebarCollapsed: (v: boolean) => void;
-  mobileSidebarOpen: boolean;
-  setMobileSidebarOpen: (v: boolean) => void;
-  selectedOrgId: string | 'all';
-  setSelectedOrgId: (id: string | 'all') => void;
-  selectedOrg: Organization | null;
-  searchQuery: string;
-  setSearchQuery: (q: string) => void;
-  hasTelemetry: boolean;
-  monitoringLoading: boolean;
-  monitoringError: string | null;
-  refreshMonitoring: () => Promise<void>;
-  servers: ServerItem[];
-  collectors: CollectorItem[];
-  aiInsights: AIInsightItem[];
-  activityAudit: ActivityAuditRecord[];
-  dataProtectionRules: DataProtectionRule[];
-  healthTrend: HealthTrendPoint[];
-  privacyMetrics: PrivacyMetricsView;
-  demoOrganizations: Organization[];
-  incidents: IncidentItem[];
-  updateIncidentStatus: (id: string, status: IncidentStatus) => Promise<void>;
-  selectedIncidentId: string | null;
-  setSelectedIncidentId: (id: string | null) => void;
-  notifications: NotificationItem[];
-  markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
-  preferences: SimplePreferences;
-  updatePreferences: (patch: Partial<SimplePreferences>) => void;
-  toasts: ToastMessage[];
-  pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
-  dismissToast: (id: string) => void;
-}
+const VeilopsContext = createContext<VeilopsContextValue | null>(null);
 
-const VeilOpsContext = createContext<VeilOpsContextValue | null>(null);
+const STORAGE_TOKEN_KEY = 'veilops_auth_token';
+const STORAGE_USER_KEY = 'veilops_auth_user';
+const STORAGE_ORG_KEY = 'veilops_active_org';
 
-export function VeilOpsProvider({ children }: { children: React.ReactNode }) {
-  const { demoMode, isAuthenticated, authorizationStatus, profile, role } = useAuth();
+export function VeilopsProvider({ children }: { children: React.ReactNode }) {
+  // Always default to real Production mode — never start in Demo Mode.
+  const [mode, setModeState] = useState<DataMode>('production');
+  const [currentPage, setCurrentPage] = useState<PageId>(() => parsePageFromHash());
+  const [timeRange, setTimeRange] = useState<TimeRange>('24h');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  const [theme, setThemeState] = useState<'dark' | 'light'>('dark');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [selectedOrgIdState, setSelectedOrgIdState] = useState<string | 'all'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
-
-  // Demo-only stateful copies (never exposed when demoMode is false)
-  const [demoIncidents, setDemoIncidents] = useState<IncidentItem[]>(createDemoInitialIncidents);
-  const [demoNotifications, setDemoNotifications] = useState<NotificationItem[]>(
-    createDemoInitialNotifications
-  );
-  const [demoPreferences, setDemoPreferences] = useState<SimplePreferences>({
-    displayName: 'Alex Morgan',
-    email: 'alex.morgan@company.com',
-    roleLabel: 'Operations Manager',
-    emailAlerts: true,
-    privacyAlerts: true,
-    dailySummary: true,
-    compactView: false,
-    startPage: '/',
+  const [token, setToken] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(STORAGE_TOKEN_KEY);
+    } catch {
+      return null;
+    }
   });
 
-  // Real production monitoring state retrieved from backend API
-  const [productionSnapshot, setProductionSnapshot] =
-    useState<ProductionMonitoringPayload | null>(null);
-  const [monitoringLoading, setMonitoringLoading] = useState(false);
-  const [monitoringError, setMonitoringError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_USER_KEY);
+      return saved ? (JSON.parse(saved) as UserProfile) : null;
+    } catch {
+      return null;
     }
-  }, [theme]);
+  });
 
-  const setTheme = (next: 'dark' | 'light') => setThemeState(next);
-  const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const [activeOrgId, setActiveOrgIdState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(STORAGE_ORG_KEY);
+    } catch {
+      return null;
+    }
+  });
 
-  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { ...toast, id }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+  const [organizationsState, setOrganizationsState] = useState<ApiState<Organization[]>>({
+    status: 'idle',
+    data: null,
+  });
+
+  const [notificationsState, setNotificationsState] = useState<ApiState<Incident[]>>({
+    status: 'idle',
+    data: null,
+  });
+
+  const firebaseAvailable = isFirebaseConfigured();
+
+  // Sync URL hash navigation
+  useEffect(() => {
+    const onHashChange = () => {
+      setCurrentPage(parsePageFromHash());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const dismissToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  const navigate = useCallback((page: PageId) => {
+    setCurrentPage(page);
+    window.location.hash = `#/${page}`;
+  }, []);
 
-  const setSelectedOrgId = useCallback(
-    (id: string | 'all') => {
-      if (!demoMode) {
-        setSelectedOrgIdState('all');
-        return;
+  const setActiveOrgId = useCallback((orgId: string | null) => {
+    setActiveOrgIdState(orgId);
+    try {
+      if (orgId) {
+        localStorage.setItem(STORAGE_ORG_KEY, orgId);
+      } else {
+        localStorage.removeItem(STORAGE_ORG_KEY);
       }
-      setSelectedOrgIdState(id);
-    },
-    [demoMode]
-  );
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
-  // Ensure Demo Mode org filter & drawer never linger into real authenticated sessions
+  // Subscribe to Firebase Auth if configured
   useEffect(() => {
-    if (!demoMode) {
-      setSelectedOrgIdState('all');
-      setSelectedIncidentId(null);
-    }
-  }, [demoMode]);
+    if (!firebaseAvailable) return;
+    const unsubscribe = subscribeFirebaseAuth(async (fbUser) => {
+      if (!fbUser) return;
+      try {
+        const idToken = await fbUser.getIdToken();
+        setToken(idToken);
+        localStorage.setItem(STORAGE_TOKEN_KEY, idToken);
 
-  const refreshMonitoring = useCallback(async () => {
-    if (demoMode) {
-      setMonitoringError(null);
-      setMonitoringLoading(false);
+        const meRes = await veilopsApi.getCurrentUser({
+          token: idToken,
+          organizationId: activeOrgId,
+        });
+
+        if (meRes.status === 'success' && meRes.data) {
+          setUser(meRes.data);
+          localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(meRes.data));
+        } else {
+          const fallbackProfile: UserProfile = {
+            uid: fbUser.uid,
+            email: fbUser.email || 'authenticated-user',
+            displayName: fbUser.displayName || fbUser.email || 'VEILOPS User',
+            role: 'admin',
+            organizationId: activeOrgId,
+            authProvider: 'firebase',
+          };
+          setUser(fallbackProfile);
+          localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(fallbackProfile));
+        }
+      } catch {
+        // ignore token fetch error
+      }
+    });
+    return unsubscribe;
+  }, [firebaseAvailable, activeOrgId]);
+
+  const refreshOrganizations = useCallback(async () => {
+    if (mode === 'demo') {
+      setOrganizationsState({
+        status: 'success',
+        data: DEMO_ORGANIZATIONS,
+        lastUpdated: new Date().toISOString(),
+      });
+      if (!activeOrgId || !DEMO_ORGANIZATIONS.some((o) => o.id === activeOrgId)) {
+        setActiveOrgId(DEMO_ORGANIZATIONS[0].id);
+      }
       return;
     }
 
-    if (!isAuthenticated || authorizationStatus !== 'active' || !profile?.organizationId) {
-      setProductionSnapshot(null);
-      setMonitoringError(null);
-      setMonitoringLoading(false);
-      return;
+    setOrganizationsState((prev) => ({ ...prev, status: 'loading' }));
+    const res = await veilopsApi.getOrganizations({
+      token,
+      organizationId: activeOrgId,
+    });
+    setOrganizationsState(res);
+    if (res.status === 'success' && res.data && res.data.length > 0) {
+      if (!activeOrgId || !res.data.some((o) => o.id === activeOrgId)) {
+        setActiveOrgId(res.data[0].id);
+      }
     }
+  }, [mode, token, activeOrgId, setActiveOrgId]);
 
-    setMonitoringLoading(true);
-    setMonitoringError(null);
-    try {
-      const snapshot = await fetchOrganizationMonitoring(profile.organizationId);
-      setProductionSnapshot(snapshot);
-    } catch (error) {
-      // Never fall back to mock data when API request fails
-      setProductionSnapshot(null);
-      setMonitoringError(
-        error instanceof ApiClientError
-          ? error.message
-          : 'Unable to load monitoring telemetry from the VEILOPS server.'
-      );
-    } finally {
-      setMonitoringLoading(false);
-    }
-  }, [demoMode, isAuthenticated, authorizationStatus, profile?.organizationId]);
-
-  useEffect(() => {
-    refreshMonitoring();
-  }, [refreshMonitoring]);
-
-  const selectedOrgId = demoMode ? selectedOrgIdState : 'all';
-
-  const dataset = useMemo(
-    () =>
-      selectMonitoringDataset({
-        demoMode,
-        selectedOrgId,
-        demoIncidents,
-        demoNotifications,
-        productionSnapshot,
-      }),
-    [demoMode, selectedOrgId, demoIncidents, demoNotifications, productionSnapshot]
-  );
-
-  const selectedOrg = useMemo(
-    () =>
-      demoMode && selectedOrgId !== 'all'
-        ? dataset.demoOrganizations.find((o) => o.id === selectedOrgId) ?? null
-        : null,
-    [demoMode, selectedOrgId, dataset.demoOrganizations]
-  );
-
-  const updateIncidentStatus = async (id: string, status: IncidentStatus) => {
-    if (demoMode) {
-      setDemoIncidents((prev) =>
-        prev.map((inc) =>
-          inc.id === id
-            ? {
-                ...inc,
-                status,
-                history: [
-                  ...inc.history,
-                  {
-                    time: 'Just now',
-                    message: `Status changed to ${status} (Demo update).`,
-                  },
-                ],
-              }
-            : inc
-        )
-      );
-      pushToast({
-        title: `Incident ${id} updated`,
-        description: `Status is now "${status}".`,
-        type: status === 'Resolved' ? 'success' : 'info',
+  const refreshNotifications = useCallback(async () => {
+    if (mode === 'demo') {
+      const active = DEMO_INCIDENTS.filter((i) => i.status !== 'resolved');
+      setNotificationsState({
+        status: active.length ? 'success' : 'empty',
+        data: active,
+        lastUpdated: new Date().toISOString(),
       });
       return;
     }
 
-    if (!profile?.organizationId) {
-      return;
-    }
-
-    try {
-      const res = await updateOrganizationIncidentStatusApi(
-        profile.organizationId,
-        id,
-        status
-      );
-      setProductionSnapshot((prev) =>
-        prev
-          ? {
-              ...prev,
-              incidents: prev.incidents.map((inc) =>
-                inc.id === id ? res.incident : inc
-              ),
-            }
-          : prev
-      );
-      pushToast({
-        title: `Incident ${id} updated`,
-        description: `Status is now "${status}".`,
-        type: status === 'Resolved' ? 'success' : 'info',
+    setNotificationsState((prev) => ({ ...prev, status: 'loading' }));
+    const res = await veilopsApi.getIncidents({
+      token,
+      organizationId: activeOrgId,
+    });
+    if (res.status === 'success' && res.data) {
+      const active = res.data.filter((i) => i.status !== 'resolved');
+      setNotificationsState({
+        status: active.length > 0 ? 'success' : 'empty',
+        data: active,
+        statusCode: res.statusCode,
+        lastUpdated: res.lastUpdated,
       });
-    } catch (error) {
-      pushToast({
-        title: 'Unable to update incident',
-        description: error instanceof Error ? error.message : 'Server update failed.',
-        type: 'warning',
-      });
-    }
-  };
-
-  const markNotificationRead = (id: string) => {
-    if (!demoMode) return;
-    setDemoNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-  };
-
-  const markAllNotificationsRead = () => {
-    if (!demoMode) return;
-    setDemoNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    pushToast({ title: 'All notifications marked as read', type: 'info' });
-  };
-
-  const preferences: SimplePreferences = useMemo(() => {
-    if (demoMode) {
-      return demoPreferences;
-    }
-    return {
-      displayName: profile?.displayName || profile?.email || '',
-      email: profile?.email || '',
-      roleLabel:
-        role === 'platformAdmin'
-          ? 'VEILOPS Super Admin'
-          : role === 'organizationAdmin'
-          ? 'Organization Admin'
-          : 'Organization Member',
-      emailAlerts: demoPreferences.emailAlerts,
-      privacyAlerts: demoPreferences.privacyAlerts,
-      dailySummary: demoPreferences.dailySummary,
-      compactView: demoPreferences.compactView,
-      startPage: demoPreferences.startPage,
-    };
-  }, [demoMode, demoPreferences, profile?.displayName, profile?.email, role]);
-
-  const updatePreferences = (patch: Partial<SimplePreferences>) => {
-    setDemoPreferences((prev) => ({ ...prev, ...patch }));
-    if (demoMode) {
-      pushToast({ title: 'Settings saved (Demo)', type: 'success' });
     } else {
-      pushToast({ title: 'Display preferences updated for this session', type: 'info' });
+      setNotificationsState(res);
     }
+  }, [mode, token, activeOrgId]);
+
+  useEffect(() => {
+    refreshOrganizations();
+    refreshNotifications();
+  }, [mode, token, refreshOrganizations, refreshNotifications]);
+
+  const setMode = useCallback(
+    (nextMode: DataMode) => {
+      setModeState(nextMode);
+      if (nextMode === 'demo') {
+        setActiveOrgId(DEMO_ORGANIZATIONS[0].id);
+      } else {
+        // Clear any demo org selection when returning to production
+        if (activeOrgId && activeOrgId.startsWith('demo-')) {
+          setActiveOrgId(null);
+        }
+      }
+    },
+    [activeOrgId, setActiveOrgId]
+  );
+
+  const persistSession = useCallback(
+    (nextToken: string, nextUser: UserProfile) => {
+      setToken(nextToken);
+      setUser(nextUser);
+      try {
+        localStorage.setItem(STORAGE_TOKEN_KEY, nextToken);
+        localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(nextUser));
+      } catch {
+        // ignore
+      }
+      setAuthModalOpen(false);
+    },
+    []
+  );
+
+  const signInWithCredentials = useCallback(
+    async (email: string, password: string) => {
+      const res = await veilopsApi.loginWithCredentials(email, password);
+      if (res.status !== 'success' || !res.data) {
+        throw new Error(res.error || 'Authentication failed.');
+      }
+      persistSession(res.data.token, {
+        ...res.data.user,
+        authProvider: 'backend',
+      });
+    },
+    [persistSession]
+  );
+
+  const signInWithFirebase = useCallback(
+    async (email: string, password: string, register = false) => {
+      const { user: fbUser, token: fbToken } = register
+        ? await signUpWithFirebaseEmail(email, password)
+        : await signInWithFirebaseEmail(email, password);
+
+      const meRes = await veilopsApi.getCurrentUser({
+        token: fbToken,
+        organizationId: activeOrgId,
+      });
+
+      const profile: UserProfile =
+        meRes.status === 'success' && meRes.data
+          ? { ...meRes.data, authProvider: 'firebase' }
+          : {
+              uid: fbUser.uid,
+              email: fbUser.email || email,
+              displayName: fbUser.displayName || email.split('@')[0],
+              role: 'admin',
+              organizationId: activeOrgId,
+              authProvider: 'firebase',
+            };
+      persistSession(fbToken, profile);
+    },
+    [activeOrgId, persistSession]
+  );
+
+  const signInWithGoogle = useCallback(async () => {
+    const { user: fbUser, token: fbToken } = await signInWithFirebaseGoogle();
+    const meRes = await veilopsApi.getCurrentUser({
+      token: fbToken,
+      organizationId: activeOrgId,
+    });
+    const profile: UserProfile =
+      meRes.status === 'success' && meRes.data
+        ? { ...meRes.data, authProvider: 'firebase' }
+        : {
+            uid: fbUser.uid,
+            email: fbUser.email || 'google-user',
+            displayName: fbUser.displayName || 'VEILOPS User',
+            role: 'admin',
+            organizationId: activeOrgId,
+            authProvider: 'firebase',
+          };
+    persistSession(fbToken, profile);
+  }, [activeOrgId, persistSession]);
+
+  const signInWithBearerToken = useCallback(
+    async (manualToken: string, emailHint?: string) => {
+      const trimmed = manualToken.trim();
+      if (!trimmed) throw new Error('Bearer token is required.');
+      const meRes = await veilopsApi.getCurrentUser({
+        token: trimmed,
+        organizationId: activeOrgId,
+      });
+      if (meRes.status === 'unauthorized') {
+        throw new Error(meRes.error || 'Token was rejected by the backend.');
+      }
+      const profile: UserProfile =
+        meRes.status === 'success' && meRes.data
+          ? { ...meRes.data, authProvider: 'token' }
+          : {
+              uid: 'bearer-session',
+              email: emailHint?.trim() || 'api-token-session',
+              displayName: emailHint?.trim() || 'API Session',
+              role: 'admin',
+              organizationId: activeOrgId,
+              authProvider: 'token',
+            };
+      persistSession(trimmed, profile);
+    },
+    [activeOrgId, persistSession]
+  );
+
+  const signOut = useCallback(async () => {
+    if (firebaseAvailable) {
+      await signOutFirebase();
+    }
+    setToken(null);
+    setUser(null);
+    setActiveOrgId(null);
+    try {
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_USER_KEY);
+    } catch {
+      // ignore
+    }
+  }, [firebaseAvailable, setActiveOrgId]);
+
+  // Periodically refresh Firebase token if active
+  useEffect(() => {
+    if (!firebaseAvailable || user?.authProvider !== 'firebase') return;
+    const interval = window.setInterval(async () => {
+      const fresh = await refreshFirebaseToken();
+      if (fresh) {
+        setToken(fresh);
+        try {
+          localStorage.setItem(STORAGE_TOKEN_KEY, fresh);
+        } catch {
+          // ignore
+        }
+      }
+    }, 45 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [firebaseAvailable, user]);
+
+  const activeUser: UserProfile | null = useMemo(() => {
+    if (mode === 'demo') {
+      return {
+        uid: 'demo-user',
+        email: 'sre-lead@meridian.demo',
+        displayName: 'Elena Vance (Demo)',
+        role: 'owner',
+        organizationId: activeOrgId || DEMO_ORGANIZATIONS[0].id,
+        authProvider: 'demo',
+      };
+    }
+    return user;
+  }, [mode, user, activeOrgId]);
+
+  const value: VeilopsContextValue = {
+    mode,
+    setMode,
+    currentPage,
+    navigate,
+    timeRange,
+    setTimeRange,
+    user: activeUser,
+    token,
+    isAuthenticated: mode === 'demo' || Boolean(token),
+    organizationsState,
+    activeOrgId,
+    setActiveOrgId,
+    refreshOrganizations,
+    notificationsState,
+    refreshNotifications,
+    authModalOpen,
+    setAuthModalOpen,
+    signInWithCredentials,
+    signInWithFirebase,
+    signInWithGoogle,
+    signInWithBearerToken,
+    signOut,
+    firebaseAvailable,
   };
 
   return (
-    <VeilOpsContext.Provider
-      value={{
-        theme,
-        toggleTheme,
-        setTheme,
-        sidebarCollapsed,
-        setSidebarCollapsed,
-        mobileSidebarOpen,
-        setMobileSidebarOpen,
-        selectedOrgId,
-        setSelectedOrgId,
-        selectedOrg,
-        searchQuery,
-        setSearchQuery,
-        hasTelemetry: dataset.hasTelemetry,
-        monitoringLoading,
-        monitoringError,
-        refreshMonitoring,
-        servers: dataset.servers,
-        collectors: dataset.collectors,
-        aiInsights: dataset.aiInsights,
-        activityAudit: dataset.activityAudit,
-        dataProtectionRules: dataset.dataProtectionRules,
-        healthTrend: dataset.healthTrend,
-        privacyMetrics: dataset.privacyMetrics,
-        demoOrganizations: dataset.demoOrganizations,
-        incidents: dataset.incidents,
-        updateIncidentStatus,
-        selectedIncidentId,
-        setSelectedIncidentId,
-        notifications: dataset.notifications,
-        markNotificationRead,
-        markAllNotificationsRead,
-        preferences,
-        updatePreferences,
-        toasts,
-        pushToast,
-        dismissToast,
-      }}
-    >
-      {children}
-    </VeilOpsContext.Provider>
+    <VeilopsContext.Provider value={value}>{children}</VeilopsContext.Provider>
   );
 }
 
-export function useVeilOps() {
-  const ctx = useContext(VeilOpsContext);
-  if (!ctx) throw new Error('useVeilOps must be used inside VeilOpsProvider');
+export function useVeilops(): VeilopsContextValue {
+  const ctx = useContext(VeilopsContext);
+  if (!ctx) {
+    throw new Error('useVeilops must be used inside VeilopsProvider');
+  }
   return ctx;
 }

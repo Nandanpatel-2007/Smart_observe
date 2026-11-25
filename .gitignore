@@ -1,0 +1,36 @@
+# Node modules & build
+node_modules/
+dist/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Databases & backups
+*.db
+*.db-wal
+*.db-shm
+*.db.bak
+
+# Logs
+*.log
+app.log
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+collector_credentials.json
+*service-account*.json
+veilops-*.json
+
+# Temporary files
+/tmp/
+.pytest_cache/
